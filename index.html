@@ -13,7 +13,7 @@ button,input,select{font:inherit;color:var(--ink);background:var(--card);border:
 button{cursor:pointer;font-weight:700}.go,nav .on{background:var(--a);border-color:var(--a);color:#fff}
 .card{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:10px;margin:8px 0;overflow-x:auto}
 .stat{border-radius:14px;padding:10px;color:#fff;font-size:1.4rem;font-weight:700}.stat small{display:block;font-size:.85rem}
-table{width:100%;border-collapse:collapse}td,th{padding:4px 2px;border-bottom:1px dashed var(--line);text-align:left}td input{min-width:56px}
+table{width:100%;border-collapse:collapse}td,th{padding:4px 2px;border-bottom:1px dashed var(--line);text-align:left}td input{min-width:56px}.tile{border-width:3px;min-height:56px;font-size:1.1rem}a{color:var(--a);font-weight:700}
 @media print{header,nav,.np,button{display:none}body{background:#fff;color:#000}}
 </style></head><body><div id="app"><header><h1 id="title"></h1><div id="sync"></div></header><nav id="nav"></nav><main id="view"></main><div id="msg" role="status" class="card" hidden></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -22,8 +22,9 @@ const $=i=>document.getElementById(i),R=n=>Math.round(n*100)/100,esc=s=>String(s
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){say('Is device par save nahi ho raha. Backup download karein.')}};
 let recs=get('sz2',{}),col=null,dl=null,page='Dashboard',cart=get('cart',[]),period='Din',armed='',last=null,form={cust:'',phone:'',disc:'',paid:''};
 const old=get('rates',{});
-const def={t:0,shop:'Sabzi & Fruit Shop',addr:'',phone:'',owner:'',cashier:'',theme:'Hara',dark:'Light',size:'Darmiana',paper:'80mm',foot:'Shukriya!',items:(Object.keys(old).length?Object.keys(old):['Aaloo','Pyaz','Tamatar','Bhindi','Kela','Seb','Aam','Anar']).map(n=>({n,u:n==='Kela'?'darjan':'kg',r:old[n]||0}))};
-const cfg=()=>recs.cfg||def,all=p=>Object.entries(recs).filter(([k])=>k.startsWith(p)).map(([k,v])=>({k,...v})),bills=()=>all('b_').filter(b=>!b.x).sort((a,b)=>b.d-a.d);
+const NAME='Fresh Fruits & Vegetables';
+const def={t:0,shop:NAME,addr:'',phone:'',owner:'',cashier:'',theme:'Hara',dark:'Light',size:'Darmiana',paper:'80mm',foot:'Shukriya! Phir tashreef laiye',logo:'',pay:'Cash',preview:'On',remind:'On',items:['Aaloo','Pyaz','Tamatar','Bhindi','Kela','Seb','Aam','Anar'].map(n=>({n,r:old[n]||0,p:0,d:n==='Kela'?'darjan':'adad',c:0,cp:0}))};
+const cfg=()=>{const c={...def,...recs.cfg};if(c.shop==='Sabzi & Fruit Shop')c.shop=NAME;c.items=c.items.map(i=>i.u&&i.u!=='kg'?{n:i.n,r:0,p:i.r,d:i.u,c:0,cp:0}:{p:0,d:'adad',c:0,cp:0,...i,u:undefined}).map(i=>JSON.parse(JSON.stringify(i)));return c},all=p=>Object.entries(recs).filter(([k])=>k.startsWith(p)).map(([k,v])=>({k,...v})),bills=()=>all('b_').filter(b=>!b.x).sort((a,b)=>b.d-a.d);
 function say(t){$('msg').textContent=t;$('msg').hidden=!t;clearTimeout(say.t);say.t=setTimeout(()=>$('msg').hidden=true,4000)}
 function put(k,v){v.t=Date.now();recs[k]=v;set('sz2',recs);push(k)}
 async function push(k){if(!col)return;try{const{k:_,...v}=recs[k];await col.doc(k).set(v);last=new Date();status()}catch(e){say('Online backup nahi hua, data is device par hai.')}}
@@ -36,59 +37,86 @@ col=c;if(first){first=false;for(const k in recs)if(!remote[k]||recs[k].t>remote[
 if(changed){set('sz2',recs);if(!/INPUT|SELECT/.test(document.activeElement.tagName))draw()}status()},()=>say('Online backup se rabta nahi hua.'))})();
 const due=name=>{const n=name.trim().toLowerCase();return R(bills().filter(b=>b.cust.toLowerCase()===n).reduce((s,b)=>s+b.total-b.paid,0)-all('p_').filter(p=>p.cust.toLowerCase()===n).reduce((s,p)=>s+p.amt,0))};
 const custs=()=>[...new Map([...bills(),...all('p_')].filter(x=>x.cust).map(x=>[x.cust.toLowerCase(),x.cust])).values()];
-const subtotal=()=>R(cart.reduce((s,i)=>s+R(i.q*i.r),0)),net=()=>R(Math.max(0,subtotal()-(+form.disc||0)));
+let mode='Wazan',sel=0,pay='',pre=false,draft=null,sure=false;
+const way=()=>pay||cfg().pay,subtotal=()=>R(cart.reduce((s,i)=>s+R(i.q*i.r),0)),net=()=>R(Math.max(0,subtotal()-(+form.disc||0)));
+const paidNow=()=>{const t=net();return way()==='Cash'?t:R(Math.min(t,+form.paid||0))};
 const inp=(id,ph,val='',type='text')=>`<input id="${id}" placeholder="${ph}" aria-label="${ph}" type="${type}" value="${esc(val)}">`;
 const stat=(l,v,c)=>`<div class="stat" style="background:${c}"><small>${l}</small>${esc(v)}</div>`;
 const table=(h,rows)=>rows.length?`<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`:'Abhi koi record nahi.';
 const btn=(a,l,v='',cls='')=>`<button class="${cls}" data-a="${a}" data-v="${esc(v)}">${l}</button>`;
+const wa=(phone,text)=>{let p=String(phone||'').replace(/\D/g,'');if(p[0]==='0')p='92'+p.slice(1);return`<a href="https://wa.me/${p}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">WhatsApp</a>`};
 function range(){const d=new Date();d.setHours(0,0,0,0);if(period==='Hafta')d.setDate(d.getDate()-(d.getDay()+6)%7);if(period==='Mahina')d.setDate(1);if(period==='Saal')d.setMonth(0,1);return+d}
-function report(){const from=range(),B=bills().filter(b=>b.d>=from),items={};B.forEach(b=>b.items.forEach(i=>{const k=i.n+' ('+i.u+')';items[k]??=[0,0];items[k][0]=R(items[k][0]+i.q);items[k][1]=R(items[k][1]+i.q*i.r)}));
-return{B,sale:R(B.reduce((s,b)=>s+b.total,0)),cash:R(B.reduce((s,b)=>s+b.paid,0)+all('p_').filter(p=>p.d>=from).reduce((s,p)=>s+p.amt,0)),credit:R(B.reduce((s,b)=>s+b.total-b.paid,0)),items:Object.entries(items).sort((a,b)=>b[1][1]-a[1][1])}}
-const stats=r=>`<div class="grid">${stat('Sale Rs',r.sale,'#1f8a46')}${stat('Bills',r.B.length,'#2563c9')}${stat('Mila paisa Rs',r.cash,'#d96a00')}${stat('Naya udhaar Rs',r.credit,'#c0337a')}</div>`;
+function report(){const from=range(),B=bills().filter(b=>b.d>=from),items={};let profit=0;B.forEach(b=>{profit-=b.disc||0;b.items.forEach(i=>{const k=i.n+' ('+i.u+')';items[k]??=[0,0];items[k][0]=R(items[k][0]+i.q);items[k][1]=R(items[k][1]+i.q*i.r);if(i.c>0)profit+=(i.r-i.c)*i.q})});
+return{B,sale:R(B.reduce((s,b)=>s+b.total,0)),cash:R(B.reduce((s,b)=>s+b.paid,0)),credit:R(B.reduce((s,b)=>s+b.total-b.paid,0)),got:R(all('p_').filter(p=>p.d>=from).reduce((s,p)=>s+p.amt,0)),profit:R(profit),items:Object.entries(items).sort((a,b)=>b[1][1]-a[1][1])}}
+const stats=r=>`<div class="grid">${stat('Total sale Rs',r.sale,'#1f8a46')}${stat('Cash sale Rs',r.cash,'#2563c9')}${stat('Credit sale Rs',r.credit,'#c0337a')}${stat('Udhaar wasooli Rs',r.got,'#d96a00')}${stat('Munafa Rs',r.profit,'#0f766e')}${stat('Bills',r.B.length,'#7440b5')}</div><small>Munafa sirf un items ka jin ka khareed rate likha hai.</small>`;
+const price=()=>{const i=cfg().items[sel];return i?(mode==='Wazan'?i.r:i.p):0};
 const V={
-Dashboard(){period='Din';const r=report();return stats(r)+stat('Kul udhaar Rs',R(custs().reduce((s,c)=>s+Math.max(0,due(c)),0)),'#7440b5')+`<div class="card"><h3>Aaj sab se zyada bikne wali</h3>${table(['Item','Qty','Rs'],r.items.slice(0,5).map(([n,[q,a]])=>[esc(n),q,a]))}</div>`},
-Bill(){return`<div class="card np"><div class="grid"><select id="pick" aria-label="Item">${cfg().items.map((i,n)=>`<option value="${n}">${esc(i.n)} · Rs ${i.r}/${i.u}</option>`).join('')}</select>${inp('qty','Wazan / tadaad','','number')}${inp('rate','Rate',cfg().items[0]?.r||'','number')}${btn('add','Daalein','','go')}</div></div>
+Dashboard(){period='Din';const r=report();return stats(r)+stat('Kul udhaar baqi Rs',R(custs().reduce((s,c)=>s+Math.max(0,due(c)),0)),'#b91c1c')+`<div class="card"><h3>Aaj sab se zyada bikne wali</h3>${table(['Item','Qty','Rs'],r.items.slice(0,5).map(([n,[q,a]])=>[esc(n),q,a]))}</div>`},
+Bill(){const c=cfg(),i=c.items[sel]||c.items[0];return`<div class="card np"><div class="grid">${c.items.map((x,n)=>`<button data-a="pick" data-v="${n}" class="tile ${n==sel?'go':''}" style="border-color:hsl(${n*47%360} 70% 50%)">${esc(x.n)}</button>`).join('')}</div>
+<div class="grid">${['Wazan','Tadad'].map(m=>btn('mode',m,m,m===mode?'go':'')).join('')}</div><div class="grid">${mode==='Wazan'?inp('qty','Kg','','number')+inp('gm','Gram','','number'):inp('qty',i?.d||'adad','','number')}${inp('rate','Rate per '+(mode==='Wazan'?'kg':i?.d),price()||'','number')}</div><h3 id="amt"></h3>${btn('add','Bill mein daalein','','go')}</div>
 <div class="card">${table(['Item','Qty','Rate','Rs',''],cart.map((i,n)=>[esc(i.n)+' '+i.u,`<input type="number" data-c="q" data-n="${n}" value="${i.q}">`,`<input type="number" data-c="r" data-n="${n}" value="${i.r}">`,R(i.q*i.r),btn('del','✕',n)]))}
-<div class="grid">${inp('cust','Customer ka naam',form.cust)}${inp('phone','Customer phone',form.phone,'tel')}${inp('disc','Discount Rs',form.disc,'number')}${inp('paid','Paise mile (khali = poora)',form.paid,'number')}</div><h3 id="sum"></h3>${btn('save','Bill save + PDF','','go')}</div>
+<div class="grid">${['Cash','Udhaar'].map(p=>btn('way',p,p,p===way()?'go':'')).join('')}</div>
+<div class="grid">${inp('cust','Customer ka naam',form.cust)}${inp('phone','Customer phone',form.phone,'tel')}${inp('disc','Discount Rs',form.disc,'number')}${inp('paid',way()==='Cash'?'Cash mila':'Abhi kitna diya',form.paid,'number')}</div><h3 id="sum"></h3>
+${pre?`<div class="card" style="border-color:var(--b)"><h3>Preview: ${esc(c.shop)}</h3>${cart.map(i=>esc(`${i.n} ${i.q} ${i.u} x ${i.r} = ${R(i.q*i.r)}`)).join('<br>')}<h3>${way()} · Total Rs ${net()} · Diya Rs ${paidNow()}</h3><div class="grid">${btn('save','Pakka, save karein','','go')}${btn('back','Wapas')}</div></div>`:btn('preview','Bill banayein','','go')}</div>
 <div class="card np"><h3>Calculator</h3>${inp('calc','Jaise 45*3+20')}<div id="ans"></div></div>
-<div class="card np"><h3>Purane bill</h3>${inp('find','Naam ya bill number dhoondein')}<div id="old"></div></div>`},
-'Rate list'(){return`<div class="card">${table(['Naam','Unit','Rate',''],cfg().items.map((i,n)=>[`<input data-i="n" data-n="${n}" value="${esc(i.n)}">`,`<select data-i="u" data-n="${n}">${['kg','darjan','adad'].map(u=>`<option ${u===i.u?'selected':''}>${u}</option>`).join('')}</select>`,`<input type="number" data-i="r" data-n="${n}" value="${i.r}">`,btn('idel',armed==='i'+n?'Pakka?':'✕',n)]))}${btn('iadd','+ Naya item','','go')}</div>`},
-Khata(){return`<div class="card np"><h3>Paisa wapas mila / purana udhaar</h3><div class="grid">${inp('kn','Customer')}${inp('ka','Rs','','number')}${btn('pay','Wasooli likhein','','go')}${btn('owe','Purana udhaar jorein')}</div></div><div class="card">${table(['Customer','Baqi Rs'],custs().map(c=>[esc(c),due(c)]))}</div>`},
-Report(){const r=report();return`<div class="grid np">${['Din','Hafta','Mahina','Saal'].map(p=>btn('per',p,p,p===period?'go':'')).join('')}</div>${stats(r)}<div class="card">${table(['Item','Qty','Rs'],r.items.map(([n,[q,a]])=>[esc(n),q,a]))}</div>${btn('rpdf','Report PDF','','go')}`},
-Settings(){const c=cfg(),f=(k,l)=>`<label>${l}<input data-s="${k}" value="${esc(c[k])}"></label>`,s=(k,l,o)=>`<label>${l}<select data-s="${k}">${o.map(x=>`<option ${x===c[k]?'selected':''}>${x}</option>`).join('')}</select></label>`;
-return`<div class="card grid">${f('shop','Dukaan ka naam')}${f('addr','Pata')}${f('phone','Phone')}${f('owner','Owner')}${f('cashier','Cashier')}${f('foot','Bill ke neeche paigham')}${s('theme','Rang',['Hara','Neela','Jamni','Laal'])}${s('dark','Mode',['Light','Dark'])}${s('size','Likhai',['Chhoti','Darmiana','Bari'])}${s('paper','PDF kaghaz',['58mm','80mm','A4'])}</div><div class="card"><h3>Backup</h3><div class="grid">${btn('backup','Backup download','','go')}<label>Backup wapas load karein<input type="file" id="file" accept=".json"></label></div></div>`}};
-function draw(){const c=cfg(),col2={Hara:['#1f8a46','#ff8a1f'],Neela:['#1d5fc4','#12a7a0'],Jamni:['#6d3bbd','#d63f8c'],Laal:['#c4302b','#f29f05']}[c.theme],h=document.documentElement;
+<div class="card np"><h3>Purane bill</h3>${inp('find','Naam ya bill number')}<div id="old"></div></div>`},
+'Rate list'(){return`<div class="card">${table(['Naam','Rate/kg','Khareed/kg','Rate/adad','Khareed/adad','Tadad unit',''],cfg().items.map((i,n)=>[...['n','r','c','p','cp'].map(k=>`<input ${k==='n'?'':'type="number"'} data-i="${k}" data-n="${n}" value="${esc(i[k])}">`),`<select data-i="d" data-n="${n}">${['adad','darjan'].map(u=>`<option ${u===i.d?'selected':''}>${u}</option>`).join('')}</select>`,btn('idel',armed==='i'+n?'Pakka?':'✕',n)]))}${btn('iadd','+ Naya item','','go')}</div>`},
+Khata(){return`<div class="card np"><h3>Wasooli / purana udhaar</h3><div class="grid">${inp('kn','Customer')}${inp('ka','Rs','','number')}${btn('pay','Wasooli likhein','','go')}${btn('owe','Purana udhaar jorein')}</div></div><div class="card">${table(['Customer','Baqi Rs','Yaad-dehani'],custs().map(n=>[esc(n),due(n),due(n)>0?wa(bills().find(b=>b.cust.toLowerCase()===n.toLowerCase()&&b.phone)?.phone,`Assalam o alaikum ${n}, ${cfg().shop} mein aap ka baqaya Rs ${due(n)} hai. Shukriya.`):'']))}</div>`},
+Report(){const r=report(),list=(t,B)=>`<div class="card"><h3>${t}</h3>${table(['Bill','Customer','Total','Diya'],B.map(b=>['#'+b.no,esc(b.cust),b.total,b.paid]))}</div>`;return`<div class="grid">${['Din','Hafta','Mahina','Saal'].map(p=>btn('per',p,p,p===period?'go':'')).join('')}</div>${stats(r)}${list('Cash sale',r.B.filter(b=>b.paid>=b.total))}${list('Credit sale',r.B.filter(b=>b.paid<b.total))}<div class="card"><h3>Item wise sale</h3>${table(['Item','Qty','Rs'],r.items.map(([n,[q,a]])=>[esc(n),q,a]))}</div>${btn('rpdf','Report PDF','','go')}`},
+Settings(){const c=draft||cfg(),f=(k,l)=>`<label>${l}<input data-s="${k}" value="${esc(c[k])}"></label>`,o=(k,l,v)=>`<label>${l}<select data-s="${k}">${v.map(x=>`<option ${x===c[k]?'selected':''}>${x}</option>`).join('')}</select></label>`;
+return`<div class="card grid">${f('shop','Dukaan ka naam')}${f('addr','Pata')}${f('phone','Phone')}${f('owner','Owner')}${f('cashier','Cashier')}${f('foot','Bill ka paigham')}${o('theme','Rang',['Hara','Neela','Jamni','Laal'])}${o('dark','Mode',['Light','Dark'])}${o('size','Likhai',['Chhoti','Darmiana','Bari'])}${o('paper','Thermal kaghaz',['58mm','80mm'])}${o('pay','Aam payment',['Cash','Udhaar'])}${o('preview','Bill preview',['On','Off'])}${o('remind','Backup yaad-dehani',['On','Off'])}<label>Apna logo<input type="file" id="logo" accept="image/*"></label></div><img src="${esc(c.logo||logo())}" alt="Logo" style="width:96px">${btn('keep',sure?'Pakka save karein?':'Settings save karein','','go')}<div class="card"><h3>Backup</h3><div class="grid">${btn('backup','Backup download','','go')}<label>Backup load karein<input type="file" id="file" accept=".json"></label></div></div>`}};
+function logo(){const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d'),dot=(a,b,r,f)=>{x.fillStyle=f;x.beginPath();x.arc(a,b,r,0,7);x.fill()};dot(120,120,118,'#1f8a46');dot(120,120,106,'#fff');dot(92,100,38,'#e23b2e');dot(150,104,36,'#ff9f1c');x.fillStyle='#4caf50';x.beginPath();x.ellipse(122,58,30,13,-.5,0,7);x.fill();x.textAlign='center';x.fillStyle='#1f8a46';x.font='bold 38px sans-serif';x.fillText('FRESH',120,175);x.font='bold 17px sans-serif';x.fillText('FRUITS & VEG',120,198);return c.toDataURL('image/png')}
+function gray(src){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,240,240);x.drawImage(im,0,0,240,240);const d=x.getImageData(0,0,240,240),p=d.data;for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=.3*p[i]+.59*p[i+1]+.11*p[i+2];x.putImageData(d,0,0);ok(c.toDataURL('image/png'))};im.onerror=()=>ok(logo());im.src=src})}
+function draw(){const c=page==='Settings'&&draft||cfg(),col2={Hara:['#1f8a46','#ff8a1f'],Neela:['#1d5fc4','#12a7a0'],Jamni:['#6d3bbd','#d63f8c'],Laal:['#c4302b','#f29f05']}[c.theme],h=document.documentElement;
 h.style.setProperty('--a',col2[0]);h.style.setProperty('--b',col2[1]);h.classList.toggle('dark',c.dark==='Dark');h.style.fontSize={Chhoti:'14px',Darmiana:'16px',Bari:'19px'}[c.size];
-$('title').textContent='🥬 '+c.shop;$('nav').innerHTML=Object.keys(V).map(p=>btn('page',p,p,p===page?'on':'')).join('');$('view').innerHTML=V[page]();if(page==='Bill'){sum();older('')}status()}
-function sum(){if(!$('sum'))return;const t=net(),p=form.paid===''?t:+form.paid,o=form.cust.trim()?due(form.cust):0;$('sum').textContent=`Total Rs ${t}`+(p>=t?` · Wapsi Rs ${R(p-t)}`:` · Baqaya Rs ${R(t-p)}`)+(o?` · Purana udhaar Rs ${o}`:'');set('cart',cart)}
-function older(q){$('old').innerHTML=table(['Bill','Customer','Rs','',''],bills().filter(b=>(b.no+' '+b.cust).toLowerCase().includes(q.toLowerCase())).slice(0,15).map(b=>['#'+b.no,esc(b.cust),b.total,btn('re','PDF',b.k),btn('cancel',armed===b.k?'Pakka?':'Cancel',b.k)]))}
-async function save(name,data){try{if(dl)await dl.save({filename:name,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=name;a.click()}}catch(e){say('File save nahi hui. Dobara try karein.')}}
-function pdf(name,lines){if(!window.jspdf)return say('PDF tool load nahi hua. Internet check karein.');const p=cfg().paper,w=p==='A4'?210:parseInt(p),h=p==='A4'?297:Math.max(w+10,lines.length*6+20),d=new jspdf.jsPDF({unit:'mm',format:[w,h]});let y=10;d.setFontSize(w<70?8:10);
-lines.forEach(l=>d.splitTextToSize(l,w-8).forEach(x=>{if(y>h-8){d.addPage();y=10}d.text(x,4,y);y+=5}));save(name,d.output('blob'))}
-const billPdf=b=>{const c=cfg();pdf('bill-'+b.no+'.pdf',[c.shop,c.addr,c.phone&&'Phone: '+c.phone,c.owner&&'Owner: '+c.owner,c.cashier&&'Cashier: '+c.cashier,'Bill #'+b.no+'   '+new Date(b.d).toLocaleString('en-GB'),b.cust&&'Customer: '+b.cust+' '+b.phone,'--------------------------------',...b.items.map(i=>`${i.n}  ${i.q} ${i.u} x ${i.r} = ${R(i.q*i.r)}`),'--------------------------------',b.disc&&'Discount: Rs '+b.disc,'TOTAL: Rs '+b.total,'Mile: Rs '+b.paid,b.total>b.paid&&'Baqaya: Rs '+R(b.total-b.paid),b.cust&&'Kul udhaar: Rs '+due(b.cust),c.foot].filter(Boolean))};
-const items=f=>{const c=structuredClone(cfg());f(c.items);put('cfg',c)};
+const late=c.remind==='On'&&bills().length&&get('bk','')!==new Date().toDateString();
+$('title').innerHTML=`<img src="${esc(c.logo||logo())}" alt="" style="width:40px;vertical-align:middle;border-radius:50%"> ${esc(c.shop)}`;$('nav').innerHTML=Object.keys(V).map(p=>btn('page',p,p,p===page?'on':'')).join('');$('view').innerHTML=(late?`<div class="card">Aaj ka backup nahi liya. ${btn('backup','Backup lein','','go')}</div>`:'')+V[page]();if(page==='Bill'){sum();older('')}status()}
+function sum(){if(!$('sum'))return;const t=net(),p=way()==='Cash'?(+form.paid||t):paidNow(),o=form.cust.trim()?due(form.cust):0;$('sum').textContent=`Total Rs ${t}`+(p>=t?` · Wapsi Rs ${R(p-t)}`:` · Baqaya Rs ${R(t-p)}`)+(o?` · Purana udhaar Rs ${o}`:'');set('cart',cart)}
+const qty=()=>R((+$('qty').value||0)+(mode==='Wazan'?(+$('gm').value||0)/1000:0));
+const note=b=>`${cfg().shop}\nBill #${b.no}\n${b.items.map(i=>`${i.n} ${i.q} ${i.u} = ${R(i.q*i.r)}`).join('\n')}\nTotal Rs ${b.total}\nBaqaya Rs ${R(b.total-b.paid)}`;
+function older(q){$('old').innerHTML=table(['Bill','Customer','Rs','',''],bills().filter(b=>(b.no+' '+b.cust).toLowerCase().includes(q.toLowerCase())).slice(0,15).map(b=>['#'+b.no,esc(b.cust),b.total,btn('re','PDF',b.k)+btn('th','Thermal',b.k)+wa(b.phone,note(b)),btn('cancel',armed===b.k?'Pakka?':'Cancel',b.k)]))}
+async function save(name,data){try{if(dl)await dl.save({filename:name,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=name;a.click()}return true}catch(e){say('File save nahi hui. Dobara try karein.')}}
+async function receipt(b,thermal){if(!window.jspdf)return say('PDF tool load nahi hua. Internet check karein.');const c=cfg(),w=thermal?parseInt(c.paper):148,m=thermal?3:10,h=Math.max(thermal?w+20:210,(thermal?110:130)+b.items.length*7),d=new jspdf.jsPDF({unit:'mm',format:[w,h]}),mid=w/2,end=w-m;
+const rgb=thermal?[0,0,0]:{Hara:[31,138,70],Neela:[29,95,196],Jamni:[109,59,189],Laal:[196,48,43]}[c.theme];
+const t=(s,x,y,o={},z=thermal?8:10,bold)=>{d.setFontSize(z);d.setFont('helvetica',bold?'bold':'normal');d.text(String(s),x,y,o)},mc={align:'center'},rt={align:'right'};
+let img=c.logo||logo();if(thermal)img=await gray(img);
+if(!thermal){d.setFillColor(...rgb);d.rect(0,0,w,4,'F')}
+const L=thermal?18:28;d.addImage(img,mid-L/2,7,L,L);let y=L+13;
+t(c.shop,mid,y,mc,thermal?(w<70?9:11):18,1);y+=5;for(const l of[c.addr,c.phone&&'Phone: '+c.phone,c.owner&&'Owner: '+c.owner,c.cashier&&'Cashier: '+c.cashier].filter(Boolean)){t(l,mid,y,mc);y+=4.5}
+y+=2;t('Bill #'+b.no,m,y);t(new Date(b.d).toLocaleString('en-GB'),end,y,rt);y+=5;if(b.cust){t('Customer: '+b.cust+' '+b.phone,m,y);y+=5}
+if(!thermal){d.setFillColor(...rgb);d.rect(m-2,y-3,w-2*m+4,8,'F');d.setTextColor(255)}else d.line(m,y-2,end,y-2);
+const q=w*.45;t('Item',m,y+2,{},undefined,1);t('Qty x Rate',q,y+2,{},undefined,1);t('Rs',end,y+2,rt,undefined,1);d.setTextColor(0);y+=10;
+b.items.forEach((i,n)=>{if(!thermal&&n%2===0){d.setFillColor(242,246,240);d.rect(m-2,y-5,w-2*m+4,7,'F')}t(i.n.slice(0,thermal?13:28),m,y);t(`${i.q} ${i.u} x ${i.r}`,q,y);t(R(i.q*i.r),end,y,rt);y+=7});
+d.setDrawColor(...rgb);d.line(m,y-3,end,y-3);y+=3;const row=(a,v,z,bold)=>{t(a,m,y,{},z,bold);t(v,end,y,rt,z,bold);y+=6};
+if(b.disc)row('Discount','Rs '+b.disc);d.setTextColor(...rgb);row('TOTAL','Rs '+b.total,thermal?11:16,1);d.setTextColor(0);
+row('Payment',b.paid>=b.total?'Cash':'Udhaar');row('Diya','Rs '+b.paid);if(b.total>b.paid)row('Baqaya','Rs '+R(b.total-b.paid));if(b.cust&&due(b.cust)>0)row('Kul udhaar','Rs '+due(b.cust));
+t(c.foot,mid,y+4,mc);save(`bill-${b.no}${thermal?'-thermal':''}.pdf`,d.output('blob'))}
+function rpdf(){if(!window.jspdf)return say('PDF tool load nahi hua.');const r=report(),d=new jspdf.jsPDF();let y=15;[cfg().shop,'Report: '+period+'  '+new Date().toLocaleDateString('en-GB'),'Total sale: Rs '+r.sale,'Cash sale: Rs '+r.cash,'Credit sale: Rs '+r.credit,'Udhaar wasooli: Rs '+r.got,'Munafa: Rs '+r.profit,'Bills: '+r.B.length,'--- Items ---',...r.items.map(([n,[q,a]])=>`${n}: ${q} = Rs ${a}`),'--- Bills ---',...r.B.map(b=>`#${b.no} ${b.paid<b.total?'Credit':'Cash'} ${b.cust} Rs ${b.total}`)].forEach(l=>{if(y>285){d.addPage();y=15}d.text(l,12,y);y+=7});save('report-'+period+'.pdf',d.output('blob'))}
+const items=f=>{const c=cfg();f(c.items);put('cfg',c)};
 const A={
-page:v=>page=v,per:v=>period=v,
-add(){const i=cfg().items[$('pick').value],q=+$('qty').value,r=+$('rate').value;if(!i||!(q>0)||!(r>0))return say('Item, wazan aur rate likhein.');cart.push({n:i.n,u:i.u,q,r})},
-del:v=>{cart.splice(v,1)},
-save(){const total=net(),paid=R(Math.min(total,form.paid===''?total:+form.paid)),cust=form.cust.trim();if(!cart.length)return say('Pehle item daalein.');if(paid<total&&!cust)return say('Udhaar ke liye customer ka naam likhein.');
-const b={no:Math.max(0,get('no',1)-1,...all('b_').map(x=>x.no))+1,d:Date.now(),cust,phone:form.phone,disc:+form.disc||0,total,paid,items:cart};put('b_'+b.d,b);cart=[];set('cart',cart);form={cust:'',phone:'',disc:'',paid:''};billPdf(b);say('Bill #'+b.no+' save ho gaya.')},
-re:v=>billPdf(recs[v]),
+page:v=>{page=v;draft=null;sure=pre=false},per:v=>period=v,pick:v=>sel=+v,mode:v=>mode=v,way:v=>{pay=v;form.paid='';pre=false},back:()=>pre=false,
+add(){const i=cfg().items[sel],q=qty(),r=+$('rate').value;if(!i||!(q>0)||!(r>0))return say('Wazan ya tadad aur rate likhein.');cart.push({n:i.n,u:mode==='Wazan'?'kg':i.d,q,r,c:mode==='Wazan'?+i.c:+i.cp});pre=false},
+del:v=>{cart.splice(v,1);pre=false},
+preview(){if(!cart.length)return say('Pehle item daalein.');if(paidNow()<net()&&!form.cust.trim())return say('Udhaar ke liye customer ka naam likhein.');if(cfg().preview==='Off')return A.save();pre=true},
+save(){const total=net(),paid=paidNow(),cust=form.cust.trim();if(!cart.length||(paid<total&&!cust))return say('Item aur customer ka naam check karein.');
+const b={no:Math.max(0,get('no',1)-1,...all('b_').map(x=>x.no))+1,d:Date.now(),cust,phone:form.phone,disc:+form.disc||0,total,paid,items:cart};put('b_'+b.d,b);cart=[];set('cart',cart);form={cust:'',phone:'',disc:'',paid:''};pay='';pre=false;say('Bill #'+b.no+' save ho gaya. PDF ya Thermal "Purane bill" se lein.');receipt(b)},
+re:v=>receipt(recs[v]),th:v=>receipt(recs[v],true),
 cancel(v){if(armed!==v){armed=v;return}armed='';put(v,{...recs[v],x:1})},
-iadd:()=>items(l=>l.push({n:'Naya item',u:'kg',r:0})),
-idel(v){if(armed!=='i'+v){armed='i'+v;return}armed='';items(l=>l.splice(v,1))},
+iadd:()=>items(l=>l.push({n:'Naya item',r:0,p:0,d:'adad',c:0,cp:0})),
+idel(v){if(armed!=='i'+v){armed='i'+v;return}armed='';sel=0;items(l=>l.splice(v,1))},
 pay(_,sign=1){const cust=$('kn').value.trim(),amt=+$('ka').value;if(!cust||!(amt>0))return say('Customer aur raqam likhein.');put('p_'+Date.now(),{cust,amt:amt*sign,d:sign>0?Date.now():0});say('Khata update ho gaya.')},
-owe:()=>A.pay('',-1),
-rpdf(){const r=report();pdf('report-'+period+'.pdf',[cfg().shop,'Report: '+period+'  '+new Date().toLocaleDateString('en-GB'),'Sale: Rs '+r.sale,'Bills: '+r.B.length,'Mila paisa: Rs '+r.cash,'Naya udhaar: Rs '+r.credit,'---',...r.items.map(([n,[q,a]])=>`${n}: ${q} = Rs ${a}`)])},
-backup:()=>save('sabzi-backup.json',new Blob([JSON.stringify(recs)],{type:'application/json'}))};
-document.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;A[b.dataset.a](b.dataset.v);if(!['backup','rpdf','re'].includes(b.dataset.a))draw()};
-document.oninput=e=>{const t=e.target;if(t.id in form){form[t.id]=t.value;sum()}if(t.id==='find')older(t.value);
+owe:()=>A.pay('',-1),rpdf,
+keep(){if(!sure){sure=true;return}put('cfg',draft||cfg());draft=null;sure=false;say('Settings save ho gayin.')},
+async backup(){if(await save('sabzi-backup.json',new Blob([JSON.stringify(recs)],{type:'application/json'}))){set('bk',new Date().toDateString());draw()}}};
+document.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;A[a](b.dataset.v);if(!['backup','rpdf','re','th'].includes(a))draw()};
+document.oninput=e=>{const t=e.target;if(t.id in form){form[t.id]=t.value;sum();if(pre){pre=false;draw();$(t.id).focus()}}if(t.id==='find')older(t.value);
+if(['qty','gm','rate'].includes(t.id))$('amt').textContent='Raqam: Rs '+R(qty()*(+$('rate').value||0));
 if(t.id==='calc'){let v='';try{v=calc(t.value)}catch(e){}$('ans').textContent=v===''?'':'= '+v}};
 document.onchange=async e=>{const t=e.target,d=t.dataset;
-if(t.id==='pick')$('rate').value=cfg().items[t.value].r||'';
-if(d.c){cart[d.n][d.c]=Math.max(0,+t.value);draw()}
-if(d.i){items(l=>l[d.n][d.i]=d.i==='r'?+t.value:t.value)}
-if(d.s){put('cfg',{...cfg(),[d.s]:t.value});draw()}
+if(d.c){cart[d.n][d.c]=Math.max(0,+t.value);pre=false;draw()}
+if(d.i){items(l=>l[d.n][d.i]=['n','d'].includes(d.i)?t.value:+t.value)}
+if(d.s){draft={...(draft||cfg()),[d.s]:t.value};sure=false;draw()}
+if(t.id==='logo'&&t.files[0]){const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const k=240/Math.max(im.width,im.height),w=im.width*k,h=im.height*k;c.getContext('2d').drawImage(im,(240-w)/2,(240-h)/2,w,h);draft={...(draft||cfg()),logo:c.toDataURL('image/png')};draw()};im.onerror=()=>say('Yeh tasveer nahi khuli.');im.src=URL.createObjectURL(t.files[0])}
 if(t.id==='file'){try{const j=JSON.parse(await t.files[0].text());for(const k in j)if(/^(cfg$|b_|p_)/.test(k)&&(!recs[k]||j[k].t>recs[k].t)){recs[k]=j[k];push(k)}set('sz2',recs);draw();say('Backup load ho gaya.')}catch(e){say('Yeh backup file theek nahi.')}}};
 function calc(s){const t=s.match(/\d*\.?\d+|[-+*/]/g)||[];let i=0;const num=()=>t[i]==='-'?(i++,-num()):parseFloat(t[i++]);const term=()=>{let v=num();while(t[i]==='*'||t[i]==='/')v=t[i++]==='*'?v*num():v/num();return v};let v=term();while(t[i]==='+'||t[i]==='-')v=t[i++]==='+'?v+term():v-term();return Number.isFinite(v)?R(v):''}
 draw();
