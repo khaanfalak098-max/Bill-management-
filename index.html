@@ -17,24 +17,44 @@ table{width:100%;border-collapse:collapse}td,th{padding:4px 2px;border-bottom:1p
 @media print{header,nav,.np,button{display:none}body{background:#fff;color:#000}}
 </style></head><body><div id="app"><header><h1 id="title"></h1><div id="sync"></div></header><nav id="nav"></nav><main id="view"></main><div id="msg" role="status" class="card" hidden></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-app-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-auth-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/firebase@10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const $=i=>document.getElementById(i),R=n=>Math.round(n*100)/100,esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){say('Cannot save on this device. Download a backup.')}};
-let recs=get('sz2',{}),col=null,dl=null,page='Dashboard',cart=get('cart',[]),period='Day',armed='',last=null,form={cust:'',phone:'',disc:'',paid:''};
+let KEY='sz2_none',recs={},col=null,dl=null,page='Dashboard',cart=get('cart',[]),period='Day',armed='',last=null,form={cust:'',phone:'',disc:'',paid:''};
 const old=get('rates',{});
 const NAME='Fresh Fruits & Vegetables';
 const def={t:0,shop:NAME,addr:'',phone:'',owner:'',cashier:'',theme:'Green',dark:'Light',size:'Medium',paper:'80mm',foot:'Thank you! Please visit again',logo:'',pay:'Cash',preview:'On',remind:'On',items:['Aaloo','Pyaz','Tamatar','Bhindi','Kela','Seb','Aam','Anar'].map(n=>({n,r:old[n]||0,p:0,d:n==='Kela'?'dozen':'pcs',c:0,cp:0}))};
 const cfg=()=>{const c={...def,...recs.cfg};if(c.shop==='Sabzi & Fruit Shop')c.shop=NAME;const M={Hara:'Green',Neela:'Blue',Jamni:'Purple',Laal:'Red',Chhoti:'Small',Darmiana:'Medium',Bari:'Large',Udhaar:'Credit',adad:'pcs',darjan:'dozen','Shukriya! Phir tashreef laiye':'Thank you! Please visit again','Shukriya!':'Thank you!'};for(const k of['theme','size','pay','foot'])c[k]=M[c[k]]||c[k];c.items=c.items.map(i=>i.u&&i.u!=='kg'?{n:i.n,r:0,p:i.r,d:i.u,c:0,cp:0}:{p:0,d:'pcs',c:0,cp:0,...i,u:undefined}).map(i=>JSON.parse(JSON.stringify(i))).map(i=>({...i,d:{adad:'pcs',darjan:'dozen'}[i.d]||i.d}));return c},all=p=>Object.entries(recs).filter(([k])=>k.startsWith(p)).map(([k,v])=>({k,...v})),bills=()=>all('b_').filter(b=>!b.x).sort((a,b)=>b.d-a.d);
 function say(t){$('msg').textContent=t;$('msg').hidden=!t;clearTimeout(say.t);say.t=setTimeout(()=>$('msg').hidden=true,4000)}
-function put(k,v){v.t=Date.now();recs[k]=v;set('sz2',recs);push(k)}
-async function push(k){if(!col)return;try{const{k:_,...v}=recs[k];await col.doc(k).set(v);last=new Date();status()}catch(e){say('Online backup failed. Data is on this device.')}}
+function put(k,v){v.t=Date.now();recs[k]=v;set(KEY,recs);push(k)}
+async function push(k){const D=get(KEY+'_d',{});D[k]=1;set(KEY+'_d',D);if(!col)return;try{const{k:_,...v}=recs[k];await col.doc(k).set({...v,u:Date.now()});const E=get(KEY+'_d',{});delete E[k];set(KEY+'_d',E);last=new Date();status()}catch(e){say('Online save failed. Data is on this device.')}}
 function status(){$('sync').textContent=col?'Online backup on'+(last?' · last: '+last.toLocaleTimeString():''):'Data is saved on this device'}
-(async()=>{if(!window.claude)return;dl=await claude.use('downloads');const db=await claude.use('db'),user=await claude.use('user');if(!db||!user)return;
-const c=db.collection('data/users/'+await user.id());let first=true;
-c.onSnapshot(s=>{if(s.metadata?.fromCache)return;const remote={};s.docs.forEach(d=>remote[d.id]=d.data());let changed=false;
-for(const k in remote)if(!recs[k]||remote[k].t>recs[k].t){recs[k]={...remote[k]};changed=true}
-col=c;if(first){first=false;for(const k in recs)if(!remote[k]||recs[k].t>remote[k].t)push(k);last=new Date()}
-if(changed){set('sz2',recs);if(!/INPUT|SELECT/.test(document.activeElement.tagName))draw()}status()},()=>say('Online backup not connected.'))})();
+const ADMIN='cMQPSDx4NihPkhmCAhaf6KZPAQt2',FB={apiKey:'AIzaSyC7ZI6aDeBXKN-W_qP5m4fd1mtJEF4UzLs',authDomain:'shop-app-c2f69.firebaseapp.com',projectId:'shop-app-c2f69',appId:'1:559856622101:web:42b535ac5abc47aeafcc1c'};
+let me=null,gate='Loading...',isAdmin=false,users={},stops=[],db=null,auth=null;
+const dev=get('dev','')||Math.random().toString(36).slice(2)+Date.now().toString(36);
+const stop=()=>{stops.forEach(f=>f());stops=[];col=null},block=m=>{me=null;stop();gate=m;draw()};
+function enter(uid){if(me===uid)return;me=uid;KEY='sz2_'+uid;recs=get(KEY,null);
+if(!recs){recs=isAdmin?get('sz2',{}):{};set(KEY,recs);set(KEY+'_d',Object.fromEntries(Object.keys(recs).map(k=>[k,1])))}
+if(get('owner','')!==uid){cart=[];set('cart',cart);set('owner',uid)}
+const c=db.collection('shops/'+uid+'/recs'),since=Math.max(0,get(KEY+'_s',0)-864e5);
+stops.push(c.where('u','>',since).onSnapshot(sn=>{let changed=false,max=get(KEY+'_s',0);sn.docs.forEach(d=>{const v=d.data();max=Math.max(max,v.u);if(!recs[d.id]||v.t>recs[d.id].t){recs[d.id]=v;changed=true}});set(KEY+'_s',max);if(changed){set(KEY,recs);if(!/INPUT|SELECT/.test(document.activeElement.tagName))draw()}},()=>say('Online data not connected.')));
+col=c;Object.keys(get(KEY+'_d',{})).forEach(k=>recs[k]&&push(k));draw()}
+function check(uid,u){if(!u)return block('This account is not allowed. Contact the admin.');if(!u.active)return block('Your account is Off. Contact the admin.');if(u.expiry<new Date().toLocaleDateString('en-CA'))return block('Your plan expired on '+u.expiry+'. Contact the admin.');
+if(!u.devices.includes(dev)){if(u.devices.length>=3)return block('This ID is already used on 3 devices. Ask the admin to reset.');db.doc('users/'+uid).update({devices:[...u.devices,dev]}).catch(()=>{})}
+set('lic_'+uid,u);enter(uid)}
+async function loadUsers(){try{const q=await db.collection('users').get();users={};q.docs.forEach(d=>users[d.id]=d.data());if(page==='Admin')draw()}catch(e){say('Users did not load. Check the security rules.')}}
+function start(){if(!window.firebase){gate='Internet is needed to open the app. Reload the page.';return draw()}set('dev',dev);firebase.initializeApp(FB);auth=firebase.auth();db=firebase.firestore();
+auth.onAuthStateChanged(user=>{stop();me=null;if(!user){gate='';return draw()}isAdmin=user.uid===ADMIN;if(isAdmin)return enter(user.uid);setTimeout(()=>{const u=get('lic_'+user.uid,null);if(!me&&u&&!navigator.onLine)check(user.uid,u)},4000);
+stops.push(db.doc('users/'+user.uid).onSnapshot(d=>check(user.uid,d.data()),()=>{const u=get('lic_'+user.uid,null);u?check(user.uid,u):block('Could not check your account.')}))})}
+const gateView=()=>gate===''?`<div class="card"><h3>Login</h3>${inp('le','Email','','email')}${inp('lp','Password','','password')}${btn('login','Login','','go')}</div>`:`<div class="card"><h3>${esc(gate)}</h3>${auth?.currentUser?btn('logout','Logout'):''}</div>`;
+function adminView(){const L=Object.entries(users),t=new Date().toLocaleDateString('en-CA'),plus=new Date(Date.now()+15*864e5).toLocaleDateString('en-CA');
+return`<div class="grid">${stat('Users',L.length,'#2563c9')}${stat('Active',L.filter(([,u])=>u.active&&u.expiry>=t).length,'#1f8a46')}</div><div class="card"><h3>New user</h3><div class="grid">${inp('un','Name')}${inp('us','Shop name')}${inp('uph','Phone','','tel')}${inp('ue','Email (login ID)','','email')}${inp('upw','Password (6 or more)')}<label>Valid until<input type="date" id="ux" value="${plus}"></label></div>${btn('mk','Create user','','go')}</div>
+<div class="card">${L.length?L.map(([id,u])=>`<p><b>${esc(u.name)}</b> · ${esc(u.shop)} · ${esc(u.phone)}<br>${esc(u.email)}<br>${u.active?'On':'Off'} · until ${u.expiry} · devices ${u.devices.length}/3</p><div class="grid">${btn('tog',u.active?'Turn Off':'Turn On',id)}${btn('ext','+30 days',id)}${btn('rst','Reset devices',id)}${btn('rpw','Password email',id)}</div>${wa(u.phone,`${cfg().shop}\nApp: ${location.href.split(/[?#]/)[0]}\nEmail: ${u.email}`)}`).join('<hr>'):'No users yet.'}</div>`}
+const until=x=>firebase.firestore.Timestamp.fromDate(new Date(x+'T23:59:59'));
+async function upd(id,v){try{await db.doc('users/'+id).update(v);await loadUsers()}catch(e){say('Not saved. Check internet.')}}
 const due=name=>{const n=name.trim().toLowerCase();return R(bills().filter(b=>b.cust.toLowerCase()===n).reduce((s,b)=>s+b.total-b.paid,0)-all('p_').filter(p=>p.cust.toLowerCase()===n).reduce((s,p)=>s+p.amt,0))};
 const custs=()=>[...new Map([...bills(),...all('p_')].filter(x=>x.cust).map(x=>[x.cust.toLowerCase(),x.cust])).values()];
 let mode='Weight',sel=0,pay='',pre=false,draft=null,sure=false;
@@ -51,6 +71,7 @@ return{B,sale:R(B.reduce((s,b)=>s+b.total,0)),cash:R(B.reduce((s,b)=>s+(meth(b)=
 const stats=r=>`<div class="grid">${stat('Total Sales Rs',r.sale,'#1f8a46')}${stat('Cash Sales Rs',r.cash,'#2563c9')}${stat('Card Sales Rs',r.card,'#475569')}${stat('Credit Sales Rs',r.credit,'#c0337a')}${stat('Credit Received Rs',r.got,'#d96a00')}${stat('Profit Rs',r.profit,'#0f766e')}${stat('Bills',r.B.length,'#7440b5')}</div><small>Profit counts only items that have a purchase rate.</small>`;
 const price=()=>{const i=cfg().items[sel];return i?(mode==='Weight'?i.r:i.p):0};
 const V={
+Admin(){return adminView()},
 Day(){return dayPage()},
 Dashboard(){period='Day';const r=report();return stats(r)+stat('Total Credit Due Rs',R(custs().reduce((s,c)=>s+Math.max(0,due(c)),0)),'#b91c1c')+`<div class="card"><h3>Top selling today</h3>${table(['Item','Qty','Rs'],r.items.slice(0,5).map(([n,[q,a]])=>[esc(n),q,a]))}</div>`},
 Bill(){const c=cfg(),i=c.items[sel]||c.items[0];return btn('fresh',armed==='new'?'Sure? Tap again':'+ New Bill','','go')+`<div class="card np">${inp('fi','Search item...',fq)}<div class="grid">${c.items.map((x,n)=>`<button data-a="pick" data-v="${n}" class="tile ${n==sel?'go':''}" style="border-color:hsl(${n*47%360} 70% 50%)">${esc(x.n)}</button>`).join('')}</div>
@@ -65,7 +86,7 @@ ${pre?`<div class="card" style="border-color:var(--b)"><h3>Preview: ${esc(c.shop
 Accounts(){return`<div class="card np"><h3>Payment received / old credit</h3><div class="grid">${inp('kn','Customer')}${inp('ka','Rs','','number')}${btn('pay','Add Payment','','go')}${btn('owe','Add Old Credit')}</div></div><div class="card">${table(['Customer','Due Rs','Reminder'],custs().map(n=>[esc(n),due(n),due(n)>0?wa(bills().find(b=>b.cust.toLowerCase()===n.toLowerCase()&&b.phone)?.phone,`Hello ${n}, your balance at ${cfg().shop} is Rs ${due(n)}. Thank you.`):'']))}</div>`},
 Report(){const r=report(),list=(t,B)=>`<div class="card"><h3>${t}</h3>${table(['Bill','Customer','Total','Paid'],B.map(b=>['#'+b.no,esc(b.cust),b.total,b.paid]))}</div>`;return`<div class="grid">${['Day','Week','Month','Year'].map(p=>btn('per',p,p,p===period?'go':'')).join('')}</div>${stats(r)}${list('Cash Sales',r.B.filter(b=>meth(b)==='Cash'))}${list('Card Sales',r.B.filter(b=>meth(b)==='Card'))}${list('Credit Sales',r.B.filter(b=>meth(b)==='Credit'))}<div class="card"><h3>Item wise sales</h3>${table(['Item','Qty','Rs'],r.items.map(([n,[q,a]])=>[esc(n),q,a]))}</div>${btn('rpdf','Report PDF','','go')}`},
 Settings(){const c=draft||cfg(),f=(k,l)=>`<label>${l}<input data-s="${k}" value="${esc(c[k])}"></label>`,o=(k,l,v)=>`<label>${l}<select data-s="${k}">${v.map(x=>`<option ${x===c[k]?'selected':''}>${x}</option>`).join('')}</select></label>`;
-return`<div class="card grid">${f('shop','Shop name')}${f('addr','Address')}${f('phone','Phone')}${f('owner','Owner')}${f('cashier','Cashier')}${f('foot','Bill message')}${o('theme','Color',['Green','Blue','Purple','Red'])}${o('dark','Mode',['Light','Dark'])}${o('size','Text size',['Small','Medium','Large'])}${o('paper','Thermal paper',['58mm','80mm'])}${o('pay','Default payment',['Cash','Card','Credit'])}${o('preview','Bill preview',['On','Off'])}${o('remind','Backup reminder',['On','Off'])}<label>Your logo<input type="file" id="logo" accept="image/*"></label></div><img src="${esc(c.logo||logo())}" alt="Logo" style="width:96px">${btn('keep',sure?'Confirm save?':'Save Settings','','go')}<div class="card"><h3>Backup</h3><div class="grid">${btn('backup','Backup download','','go')}<label>Load backup<input type="file" id="file" accept=".json"></label></div></div>`}};
+return`<div class="card grid">${f('shop','Shop name')}${f('addr','Address')}${f('phone','Phone')}${f('owner','Owner')}${f('cashier','Cashier')}${f('foot','Bill message')}${o('theme','Color',['Green','Blue','Purple','Red'])}${o('dark','Mode',['Light','Dark'])}${o('size','Text size',['Small','Medium','Large'])}${o('paper','Thermal paper',['58mm','80mm'])}${o('pay','Default payment',['Cash','Card','Credit'])}${o('preview','Bill preview',['On','Off'])}${o('remind','Backup reminder',['On','Off'])}<label>Your logo<input type="file" id="logo" accept="image/*"></label></div><img src="${esc(c.logo||logo())}" alt="Logo" style="width:96px">${btn('keep',sure?'Confirm save?':'Save Settings','','go')}<div class="card">${btn('logout','Logout')}<h3>Backup</h3><div class="grid">${btn('backup','Backup download','','go')}<label>Load backup<input type="file" id="file" accept=".json"></label></div></div>`}};
 function logo(){const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d'),dot=(a,b,r,f)=>{x.fillStyle=f;x.beginPath();x.arc(a,b,r,0,7);x.fill()};dot(120,120,118,'#1f8a46');dot(120,120,106,'#fff');dot(92,100,38,'#e23b2e');dot(150,104,36,'#ff9f1c');x.fillStyle='#4caf50';x.beginPath();x.ellipse(122,58,30,13,-.5,0,7);x.fill();x.textAlign='center';x.fillStyle='#1f8a46';x.font='bold 38px sans-serif';x.fillText('FRESH',120,175);x.font='bold 17px sans-serif';x.fillText('FRUITS & VEG',120,198);return c.toDataURL('image/png')}
 function gray(src){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,240,240);x.drawImage(im,0,0,240,240);const d=x.getImageData(0,0,240,240),p=d.data;for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=.3*p[i]+.59*p[i+1]+.11*p[i+2];x.putImageData(d,0,0);ok(c.toDataURL('image/png'))};im.onerror=()=>ok(logo());im.src=src})}
 let fq='',rq='';
@@ -82,10 +103,10 @@ return`<div class="card"><h3>${new Date().toDateString()} · ${o.y.closed?'Close
 <div class="card"><h3>Day Close</h3>${inp('count','Count the cash and enter it',o.y.counted??'','number')}${btn('dclose',armed==='close'?'Sure? Close day':o.y.closed?'Update Day Close':'Close Day','','go')}</div>
 <div class="card"><h3>Previous days</h3>${table(['Date','Sales',''],past.map(k=>{const p=day(k);return[k,p.sale,share(p)]}))}</div>`}
 let seen=today();setInterval(()=>{if(today()!==seen){seen=today();page='Dashboard';draw()}},30000);
-function draw(){const c=page==='Settings'&&draft||cfg(),col2={Green:['#1f8a46','#ff8a1f'],Blue:['#1d5fc4','#12a7a0'],Purple:['#6d3bbd','#d63f8c'],Red:['#c4302b','#f29f05']}[c.theme],h=document.documentElement;
+function draw(){if(!me){$('title').textContent='Fresh Fruits & Vegetables';$('sync').textContent='';$('nav').innerHTML='';$('view').innerHTML=gateView();return}const c=page==='Settings'&&draft||cfg(),col2={Green:['#1f8a46','#ff8a1f'],Blue:['#1d5fc4','#12a7a0'],Purple:['#6d3bbd','#d63f8c'],Red:['#c4302b','#f29f05']}[c.theme],h=document.documentElement;
 h.style.setProperty('--a',col2[0]);h.style.setProperty('--b',col2[1]);h.classList.toggle('dark',c.dark==='Dark');h.style.fontSize={Small:'14px',Medium:'16px',Large:'19px'}[c.size];
 const late=c.remind==='On'&&bills().length&&get('bk','')!==new Date().toDateString();
-$('title').innerHTML=`<img src="${esc(c.logo||logo())}" alt="" style="width:40px;vertical-align:middle;border-radius:50%"> ${esc(c.shop)}`;$('nav').innerHTML=Object.keys(V).map(p=>btn('page',p,p,p===page?'on':'')).join('');$('view').innerHTML=(late?`<div class="card">No backup taken today. ${btn('backup','Back up','','go')}</div>`:'')+(!recs['y_'+today()]&&page!=='Settings'?opening():V[page]());if(page==='Bill'&&$('sum')){sum();older('')}filt();status()}
+$('title').innerHTML=`<img src="${esc(c.logo||logo())}" alt="" style="width:40px;vertical-align:middle;border-radius:50%"> ${esc(c.shop)}`;$('nav').innerHTML=Object.keys(V).filter(p=>p!=='Admin'||isAdmin).map(p=>btn('page',p,p,p===page?'on':'')).join('');$('view').innerHTML=(late?`<div class="card">No backup taken today. ${btn('backup','Back up','','go')}</div>`:'')+(!recs['y_'+today()]&&!['Settings','Admin'].includes(page)?opening():V[page]());if(page==='Bill'&&$('sum')){sum();older('')}filt();status()}
 function sum(){if(!$('sum'))return;const t=net(),p=way()==='Cash'?(+form.paid||t):paidNow(),o=form.cust.trim()?due(form.cust):0;$('sum').textContent=`Total Rs ${t}`+(p>=t?` · Change Rs ${R(p-t)}`:` · Balance Rs ${R(t-p)}`)+(o?` · Previous credit Rs ${o}`:'');set('cart',cart)}
 const qty=()=>R((+$('qty').value||0)+(mode==='Weight'?(+$('gm').value||0)/1000:0));
 const note=b=>`${cfg().shop}\nBill #${b.no}\n${b.items.map(i=>`${i.n} ${i.q} ${i.u} = ${R(i.q*i.r)}`).join('\n')}\nTotal Rs ${b.total}\nBalance Rs ${R(b.total-b.paid)}`;
@@ -115,7 +136,14 @@ exp(){const amt=+$('ea').value;if(!(amt>0))return say('Enter the expense amount.
 edel(v){if(armed!==v){armed=v;return}armed='';put(v,{...recs[v],x:1})},
 dclose(){const v=$('count').value;if(v==='')return say('Count the cash and enter it.');if(armed!=='close'){armed='close';form.count=v;setTimeout(()=>{if($('count'))$('count').value=v});return}armed='';put('y_'+today(),{...recs['y_'+today()],closed:1,counted:+v});say('Day closed. Report is ready.')},
 dpdf(k){if(!window.jspdf)return say('PDF tool did not load.');const o=day(k),d=new jspdf.jsPDF();[...lines(o),...o.E.map(e=>'  '+e.note+': '+e.amt)].forEach((l,i)=>d.text(l,12,15+(i%38)*7));save('day-'+k+'.pdf',d.output('blob'))},
-page:v=>{page=v;draft=null;sure=pre=false},per:v=>period=v,pick:v=>{sel=+v;fq=''},mode:v=>mode=v,way:v=>{pay=v;form.paid='';pre=false},back:()=>pre=false,
+async login(){const e=$('le').value.trim(),p=$('lp').value;if(!e||!p)return say('Enter email and password.');try{await auth.signInWithEmailAndPassword(e,p)}catch(x){say('Login failed. Check email, password and internet.')}},
+logout(){cart=[];set('cart',cart);auth.signOut()},
+async mk(){const v=i=>$(i).value.trim(),email=v('ue'),pw=v('upw'),x=v('ux');if(!v('un')||!email||pw.length<6||!x)return say('Enter name, email, date and a password of 6 or more.');
+try{const m=firebase.apps.find(a=>a.name==='maker')||firebase.initializeApp(FB,'maker');const r=await m.auth().createUserWithEmailAndPassword(email,pw);await db.doc('users/'+r.user.uid).set({name:v('un'),shop:v('us'),phone:v('uph'),email,active:true,expiry:x,until:until(x),devices:[]});await m.auth().signOut();await loadUsers();draw();say('User created. Send the password by WhatsApp: '+pw)}catch(e){say('User not created: '+(e.code||e.message))}},
+tog:id=>upd(id,{active:!users[id].active}),rst:id=>upd(id,{devices:[]}),
+ext(id){const d=new Date(Math.max(Date.now(),+new Date(users[id].expiry+'T12:00'))+30*864e5).toLocaleDateString('en-CA');upd(id,{expiry:d,until:until(d)})},
+async rpw(id){try{await auth.sendPasswordResetEmail(users[id].email);say('Password reset email sent.')}catch(e){say('Email not sent.')}},
+page:v=>{if(v==='Admin')loadUsers();page=v;draft=null;sure=pre=false},per:v=>period=v,pick:v=>{sel=+v;fq=''},mode:v=>mode=v,way:v=>{pay=v;form.paid='';pre=false},back:()=>pre=false,
 add(){const i=cfg().items[sel],q=qty(),r=+$('rate').value;if(!i||!(q>0)||!(r>0))return say('Enter weight or quantity and rate.');cart.push({n:i.n,u:mode==='Weight'?'kg':i.d,q,r,c:mode==='Weight'?+i.c:+i.cp});pre=false},
 del:v=>{cart.splice(v,1);pre=false},
 preview(){if(!cart.length)return say('Add an item first.');if(paidNow()<net()&&!form.cust.trim())return say('Enter the customer name for credit.');if(cfg().preview==='Off')return A.save();pre=true},
@@ -129,7 +157,7 @@ pay(_,sign=1){const cust=$('kn').value.trim(),amt=+$('ka').value;if(!cust||!(amt
 owe:()=>A.pay('',-1),rpdf,
 keep(){if(!sure){sure=true;return}put('cfg',draft||cfg());draft=null;sure=false;say('Settings saved.')},
 async backup(){if(await save('sabzi-backup.json',new Blob([JSON.stringify(recs)],{type:'application/json'}))){set('bk',new Date().toDateString());draw()}}};
-document.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;A[a](b.dataset.v);if(!['backup','rpdf','re','th','dpdf'].includes(a))draw()};
+document.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;A[a](b.dataset.v);if(!['login','logout','mk','tog','ext','rst','rpw','backup','rpdf','re','th','dpdf'].includes(a))draw()};
 document.oninput=e=>{const t=e.target;if(t.id==='fi'){fq=t.value;filt()}if(t.id==='ri'){rq=t.value;filt()}if(t.id in form){form[t.id]=t.value;sum();if(pre){pre=false;draw();$(t.id).focus()}}if(t.id==='find')older(t.value);
 if(['qty','gm','rate'].includes(t.id))$('amt').textContent='Amount: Rs '+R(qty()*(+$('rate').value||0));
 if(t.id==='calc'){let v='';try{v=calc(t.value)}catch(e){}$('ans').textContent=v===''?'':'= '+v}};
@@ -138,7 +166,7 @@ if(d.c){cart[d.n][d.c]=Math.max(0,+t.value);pre=false;draw()}
 if(d.i){items(l=>l[d.n][d.i]=['n','d'].includes(d.i)?t.value:+t.value)}
 if(d.s){draft={...(draft||cfg()),[d.s]:t.value};sure=false;draw()}
 if(t.id==='logo'&&t.files[0]){const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=240;const k=240/Math.max(im.width,im.height),w=im.width*k,h=im.height*k;c.getContext('2d').drawImage(im,(240-w)/2,(240-h)/2,w,h);draft={...(draft||cfg()),logo:c.toDataURL('image/png')};draw()};im.onerror=()=>say('This image did not open.');im.src=URL.createObjectURL(t.files[0])}
-if(t.id==='file'){try{const j=JSON.parse(await t.files[0].text());for(const k in j)if(/^(cfg$|b_|p_|y_|e_)/.test(k)&&(!recs[k]||j[k].t>recs[k].t)){recs[k]=j[k];push(k)}set('sz2',recs);draw();say('Backup loaded.')}catch(e){say('This backup file is not valid.')}}};
+if(t.id==='file'){try{const j=JSON.parse(await t.files[0].text());for(const k in j)if(/^(cfg$|b_|p_|y_|e_)/.test(k)&&(!recs[k]||j[k].t>recs[k].t)){recs[k]=j[k];push(k)}set(KEY,recs);draw();say('Backup loaded.')}catch(e){say('This backup file is not valid.')}}};
 function calc(s){const t=s.match(/\d*\.?\d+|[-+*/]/g)||[];let i=0;const num=()=>t[i]==='-'?(i++,-num()):parseFloat(t[i++]);const term=()=>{let v=num();while(t[i]==='*'||t[i]==='/')v=t[i++]==='*'?v*num():v/num();return v};let v=term();while(t[i]==='+'||t[i]==='-')v=t[i++]==='+'?v+term():v-term();return Number.isFinite(v)?R(v):''}
-draw();
+draw();start();
 </script></body></html>
